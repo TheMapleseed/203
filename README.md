@@ -41,17 +41,28 @@ Link with `-fopenmp` when building an executable if you use the multi-threaded o
 
 ```c
 #include "mlkem.h"
+#include <string.h>  /* for memcpy; use your OS RNG for seed and m */
 
 int main(void) {
     // ML-KEM-768 example
+    uint8_t seed[32];       /* 32 bytes from cryptographic RNG */
     uint8_t ek[MLKEM768_EK_SIZE];
     uint8_t dk[MLKEM768_DK_SIZE];
-    uint8_t m[32];
+    uint8_t m[32];          /* 32 bytes from cryptographic RNG per encaps */
     uint8_t c[MLKEM768_CT_SIZE];
     uint8_t k[MLKEM768_SS_SIZE];
 
-    // Generate keypair
-    mlkem768_keygen(ek, dk);
+    // Get random seed (e.g. from getrandom(), /dev/urandom, or BCryptGenRandom)
+    // randombytes(seed, 32);
+    // For demo only: do not use zeros in production
+    memset(seed, 0, 32);
+
+    // Generate keypair from seed
+    mlkem768_keygen(ek, dk, seed);
+
+    // Get random m for encapsulation
+    // randombytes(m, 32);
+    memset(m, 0, 32);
 
     // Encapsulate
     mlkem768_encaps(c, k, ek, m);
@@ -67,10 +78,12 @@ int main(void) {
 ## API
 
 ### Key Generation
+`seed` must be `MLKEM_SEED_SIZE` (32) bytes of cryptographically random data.
+
 ```c
-void mlkem512_keygen(uint8_t *ek, uint8_t *dk);
-void mlkem768_keygen(uint8_t *ek, uint8_t *dk);
-void mlkem1024_keygen(uint8_t *ek, uint8_t *dk);
+void mlkem512_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed);
+void mlkem768_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed);
+void mlkem1024_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed);
 ```
 
 ### Encapsulation
@@ -106,7 +119,7 @@ void mlkem1024_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk);
 
 ## Security
 
-See **[SECURITY.md](SECURITY.md)** for a security review, including critical and high findings and their status. **Do not use in production until keygen uses cryptographic randomness** (see SECURITY.md).
+See **[SECURITY.md](SECURITY.md)** for the security review. Keygen requires a 32-byte random **seed** from the caller; encaps requires 32 random bytes in **m**. Use your OS RNG (e.g. `getrandom`, `/dev/urandom`, `BCryptGenRandom`) to fill them. NULL pointers for required buffers are ignored (no-op).
 
 ## Specification
 

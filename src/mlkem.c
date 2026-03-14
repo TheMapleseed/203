@@ -8,14 +8,31 @@
 #include <omp.h>
 #endif
 
-void mlkem768_keygen(uint8_t *ek, uint8_t *dk) {
-    uint8_t seed[MLKEM_SEED_SIZE] = {0};
-    uint8_t noise_seed[MLKEM_NOISE_SEED_SIZE] = {0};
-    uint8_t ek_seed[MLKEM_SEED_SIZE] = {0};
+/* Secure zero: prevent compiler from optimizing away clearing of secrets.
+ * Uses volatile writes so the compiler cannot remove them. */
+static void secure_zero(void *buf, size_t len) {
+    if (buf == NULL || len == 0) return;
+    volatile unsigned char *p = (volatile unsigned char *)buf;
+    while (len--) *p++ = 0;
+}
+
+static void derive_keygen_seeds(uint8_t *ek_seed, uint8_t *noise_seed, const uint8_t *seed) {
+    uint8_t domain[MLKEM_SEED_SIZE + 1];
+    sha3_256(ek_seed, seed, MLKEM_SEED_SIZE);
+    domain[0] = 0x01;
+    memcpy(domain + 1, seed, MLKEM_SEED_SIZE);
+    sha3_256(noise_seed, domain, sizeof(domain));
+}
+
+void mlkem768_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed) {
+    if (ek == NULL || dk == NULL || seed == NULL) return;
+
+    uint8_t ek_seed[MLKEM_SEED_SIZE];
+    uint8_t noise_seed[MLKEM_NOISE_SEED_SIZE];
     uint8_t h[MLKEM_HASH_SIZE];
     uint8_t z[MLKEM_SEED_SIZE] = {0};
 
-    sha3_256(ek_seed, ek_seed, 0);
+    derive_keygen_seeds(ek_seed, noise_seed, seed);
     sha3_256(h, ek_seed, MLKEM_SEED_SIZE);
 
     polyvec_768 sk, pk;
@@ -61,14 +78,17 @@ void mlkem768_keygen(uint8_t *ek, uint8_t *dk) {
     memcpy(dk + 2 * MLKEM_POLYVECBYTES_768 + MLKEM_SEED_SIZE, h, MLKEM_HASH_SIZE);
     memcpy(dk + 2 * MLKEM_POLYVECBYTES_768 + MLKEM_SEED_SIZE + MLKEM_HASH_SIZE, z, MLKEM_SEED_SIZE);
 
-    memset(&sk, 0, sizeof(sk));
-    memset(&pk, 0, sizeof(pk));
-    memset(&e, 0, sizeof(e));
-    memset(&u, 0, sizeof(u));
-    memset(&v, 0, sizeof(v));
+    secure_zero(&sk, sizeof(sk));
+    secure_zero(&pk, sizeof(pk));
+    secure_zero(&e, sizeof(e));
+    secure_zero(&u, sizeof(u));
+    secure_zero(&v, sizeof(v));
+    secure_zero(ek_seed, sizeof(ek_seed));
+    secure_zero(noise_seed, sizeof(noise_seed));
 }
 
 void mlkem768_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *m) {
+    if (c == NULL || ss == NULL || ek == NULL || m == NULL) return;
     uint8_t ek_input[MLKEM_SEED_SIZE + 32];
     uint8_t dh[MLKEM_HASH_SIZE];
     uint8_t h[MLKEM_HASH_SIZE];
@@ -139,15 +159,16 @@ void mlkem768_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *
     polyvec_compress_768(c, &v1, MLKEM_DU768);
     poly_compress(c + MLKEM_K768 * MLKEM_DU768 * 32 / 8, &u, MLKEM_DV768);
 
-    memset(&pk, 0, sizeof(pk));
-    memset(&v1, 0, sizeof(v1));
-    memset(&e1, 0, sizeof(e1));
-    memset(&e2, 0, sizeof(e2));
-    memset(&u, 0, sizeof(u));
-    memset(&k, 0, sizeof(k));
+    secure_zero(&pk, sizeof(pk));
+    secure_zero(&v1, sizeof(v1));
+    secure_zero(&e1, sizeof(e1));
+    secure_zero(&e2, sizeof(e2));
+    secure_zero(&u, sizeof(u));
+    secure_zero(&k, sizeof(k));
 }
 
 void mlkem768_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk) {
+    if (ss == NULL || c == NULL || dk == NULL) return;
     uint8_t dh[MLKEM_HASH_SIZE];
     uint8_t h[MLKEM_HASH_SIZE];
     uint8_t m_noised[MLKEM_SEED_SIZE];
@@ -167,7 +188,7 @@ void mlkem768_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk) {
 
     polyvec_ntt_768(&v1);
 
-    memset(&t, 0, sizeof(t));
+    secure_zero(&t, sizeof(t));
     for (size_t i = 0; i < MLKEM_K768; i++) {
         poly_pointwise_mont(&t, &sk.vec[i], &v1.vec[i]);
 #pragma omp parallel for if(MLKEM_N > 64)
@@ -226,21 +247,22 @@ void mlkem768_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk) {
     poly_compress(input5 + MLKEM_SEED_SIZE + MLKEM_HASH_SIZE, &v, MLKEM_DV768);
     sha3_256(ss, input5, sizeof(input5));
 
-    memset(&sk, 0, sizeof(sk));
-    memset(&pk, 0, sizeof(pk));
-    memset(&v1, 0, sizeof(v1));
-    memset(&u, 0, sizeof(u));
-    memset(&v, 0, sizeof(v));
+    secure_zero(&sk, sizeof(sk));
+    secure_zero(&pk, sizeof(pk));
+    secure_zero(&v1, sizeof(v1));
+    secure_zero(&u, sizeof(u));
+    secure_zero(&v, sizeof(v));
 }
 
-void mlkem512_keygen(uint8_t *ek, uint8_t *dk) {
-    uint8_t seed[MLKEM_SEED_SIZE] = {0};
-    uint8_t noise_seed[MLKEM_NOISE_SEED_SIZE] = {0};
-    uint8_t ek_seed[MLKEM_SEED_SIZE] = {0};
+void mlkem512_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed) {
+    if (ek == NULL || dk == NULL || seed == NULL) return;
+
+    uint8_t ek_seed[MLKEM_SEED_SIZE];
+    uint8_t noise_seed[MLKEM_NOISE_SEED_SIZE];
     uint8_t h[MLKEM_HASH_SIZE];
     uint8_t z[MLKEM_SEED_SIZE] = {0};
 
-    sha3_256(ek_seed, ek_seed, 0);
+    derive_keygen_seeds(ek_seed, noise_seed, seed);
     sha3_256(h, ek_seed, MLKEM_SEED_SIZE);
 
     polyvec_512 sk, pk;
@@ -286,14 +308,17 @@ void mlkem512_keygen(uint8_t *ek, uint8_t *dk) {
     memcpy(dk + 2 * MLKEM_POLYVECBYTES_512 + MLKEM_SEED_SIZE, h, MLKEM_HASH_SIZE);
     memcpy(dk + 2 * MLKEM_POLYVECBYTES_512 + MLKEM_SEED_SIZE + MLKEM_HASH_SIZE, z, MLKEM_SEED_SIZE);
 
-    memset(&sk, 0, sizeof(sk));
-    memset(&pk, 0, sizeof(pk));
-    memset(&e, 0, sizeof(e));
-    memset(&u, 0, sizeof(u));
-    memset(&v, 0, sizeof(v));
+    secure_zero(&sk, sizeof(sk));
+    secure_zero(&pk, sizeof(pk));
+    secure_zero(&e, sizeof(e));
+    secure_zero(&u, sizeof(u));
+    secure_zero(&v, sizeof(v));
+    secure_zero(ek_seed, sizeof(ek_seed));
+    secure_zero(noise_seed, sizeof(noise_seed));
 }
 
 void mlkem512_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *m) {
+    if (c == NULL || ss == NULL || ek == NULL || m == NULL) return;
     uint8_t ek_input[MLKEM_SEED_SIZE + 32];
     uint8_t dh[MLKEM_HASH_SIZE];
     uint8_t h[MLKEM_HASH_SIZE];
@@ -364,15 +389,16 @@ void mlkem512_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *
     polyvec_compress_512(c, &v1, MLKEM_DU512);
     poly_compress(c + MLKEM_K512 * MLKEM_DU512 * 32 / 8, &u, MLKEM_DV512);
 
-    memset(&pk, 0, sizeof(pk));
-    memset(&v1, 0, sizeof(v1));
-    memset(&e1, 0, sizeof(e1));
-    memset(&e2, 0, sizeof(e2));
-    memset(&u, 0, sizeof(u));
-    memset(&k, 0, sizeof(k));
+    secure_zero(&pk, sizeof(pk));
+    secure_zero(&v1, sizeof(v1));
+    secure_zero(&e1, sizeof(e1));
+    secure_zero(&e2, sizeof(e2));
+    secure_zero(&u, sizeof(u));
+    secure_zero(&k, sizeof(k));
 }
 
 void mlkem512_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk) {
+    if (ss == NULL || c == NULL || dk == NULL) return;
     uint8_t dh[MLKEM_HASH_SIZE];
     uint8_t h[MLKEM_HASH_SIZE];
     uint8_t m_noised[MLKEM_SEED_SIZE];
@@ -392,7 +418,7 @@ void mlkem512_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk) {
 
     polyvec_ntt_512(&v1);
 
-    memset(&t, 0, sizeof(t));
+    secure_zero(&t, sizeof(t));
     for (size_t i = 0; i < MLKEM_K512; i++) {
         poly_pointwise_mont(&t, &sk.vec[i], &v1.vec[i]);
 #pragma omp parallel for if(MLKEM_N > 64)
@@ -451,21 +477,22 @@ void mlkem512_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk) {
     poly_compress(input5 + MLKEM_SEED_SIZE + MLKEM_HASH_SIZE, &v, MLKEM_DV512);
     sha3_256(ss, input5, sizeof(input5));
 
-    memset(&sk, 0, sizeof(sk));
-    memset(&pk, 0, sizeof(pk));
-    memset(&v1, 0, sizeof(v1));
-    memset(&u, 0, sizeof(u));
-    memset(&v, 0, sizeof(v));
+    secure_zero(&sk, sizeof(sk));
+    secure_zero(&pk, sizeof(pk));
+    secure_zero(&v1, sizeof(v1));
+    secure_zero(&u, sizeof(u));
+    secure_zero(&v, sizeof(v));
 }
 
-void mlkem1024_keygen(uint8_t *ek, uint8_t *dk) {
-    uint8_t seed[MLKEM_SEED_SIZE] = {0};
-    uint8_t noise_seed[MLKEM_NOISE_SEED_SIZE] = {0};
-    uint8_t ek_seed[MLKEM_SEED_SIZE] = {0};
+void mlkem1024_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed) {
+    if (ek == NULL || dk == NULL || seed == NULL) return;
+
+    uint8_t ek_seed[MLKEM_SEED_SIZE];
+    uint8_t noise_seed[MLKEM_NOISE_SEED_SIZE];
     uint8_t h[MLKEM_HASH_SIZE];
     uint8_t z[MLKEM_SEED_SIZE] = {0};
 
-    sha3_256(ek_seed, ek_seed, 0);
+    derive_keygen_seeds(ek_seed, noise_seed, seed);
     sha3_256(h, ek_seed, MLKEM_SEED_SIZE);
 
     polyvec_1024 sk, pk;
@@ -511,14 +538,17 @@ void mlkem1024_keygen(uint8_t *ek, uint8_t *dk) {
     memcpy(dk + 2 * MLKEM_POLYVECBYTES_1024 + MLKEM_SEED_SIZE, h, MLKEM_HASH_SIZE);
     memcpy(dk + 2 * MLKEM_POLYVECBYTES_1024 + MLKEM_SEED_SIZE + MLKEM_HASH_SIZE, z, MLKEM_SEED_SIZE);
 
-    memset(&sk, 0, sizeof(sk));
-    memset(&pk, 0, sizeof(pk));
-    memset(&e, 0, sizeof(e));
-    memset(&u, 0, sizeof(u));
-    memset(&v, 0, sizeof(v));
+    secure_zero(&sk, sizeof(sk));
+    secure_zero(&pk, sizeof(pk));
+    secure_zero(&e, sizeof(e));
+    secure_zero(&u, sizeof(u));
+    secure_zero(&v, sizeof(v));
+    secure_zero(ek_seed, sizeof(ek_seed));
+    secure_zero(noise_seed, sizeof(noise_seed));
 }
 
 void mlkem1024_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *m) {
+    if (c == NULL || ss == NULL || ek == NULL || m == NULL) return;
     uint8_t ek_input[MLKEM_SEED_SIZE + 32];
     uint8_t dh[MLKEM_HASH_SIZE];
     uint8_t h[MLKEM_HASH_SIZE];
@@ -589,15 +619,16 @@ void mlkem1024_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t 
     polyvec_compress_1024(c, &v1, MLKEM_DU1024);
     poly_compress(c + MLKEM_K1024 * MLKEM_DU1024 * 32 / 8, &u, MLKEM_DV1024);
 
-    memset(&pk, 0, sizeof(pk));
-    memset(&v1, 0, sizeof(v1));
-    memset(&e1, 0, sizeof(e1));
-    memset(&e2, 0, sizeof(e2));
-    memset(&u, 0, sizeof(u));
-    memset(&k, 0, sizeof(k));
+    secure_zero(&pk, sizeof(pk));
+    secure_zero(&v1, sizeof(v1));
+    secure_zero(&e1, sizeof(e1));
+    secure_zero(&e2, sizeof(e2));
+    secure_zero(&u, sizeof(u));
+    secure_zero(&k, sizeof(k));
 }
 
 void mlkem1024_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk) {
+    if (ss == NULL || c == NULL || dk == NULL) return;
     uint8_t dh[MLKEM_HASH_SIZE];
     uint8_t h[MLKEM_HASH_SIZE];
     uint8_t m_noised[MLKEM_SEED_SIZE];
@@ -617,7 +648,7 @@ void mlkem1024_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk) {
 
     polyvec_ntt_1024(&v1);
 
-    memset(&t, 0, sizeof(t));
+    secure_zero(&t, sizeof(t));
     for (size_t i = 0; i < MLKEM_K1024; i++) {
         poly_pointwise_mont(&t, &sk.vec[i], &v1.vec[i]);
 #pragma omp parallel for if(MLKEM_N > 64)
@@ -676,9 +707,9 @@ void mlkem1024_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk) {
     poly_compress(input5 + MLKEM_SEED_SIZE + MLKEM_HASH_SIZE, &v, MLKEM_DV1024);
     sha3_256(ss, input5, sizeof(input5));
 
-    memset(&sk, 0, sizeof(sk));
-    memset(&pk, 0, sizeof(pk));
-    memset(&v1, 0, sizeof(v1));
-    memset(&u, 0, sizeof(u));
-    memset(&v, 0, sizeof(v));
+    secure_zero(&sk, sizeof(sk));
+    secure_zero(&pk, sizeof(pk));
+    secure_zero(&v1, sizeof(v1));
+    secure_zero(&u, sizeof(u));
+    secure_zero(&v, sizeof(v));
 }

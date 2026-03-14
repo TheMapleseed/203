@@ -20,9 +20,10 @@
 #define MLKEM1024_CT_SIZE MLKEM_1024_CT_SIZE
 #define MLKEM1024_SS_SIZE MLKEM_1024_SS_SIZE
 
-void mlkem512_keygen(uint8_t *ek, uint8_t *dk);
-void mlkem768_keygen(uint8_t *ek, uint8_t *dk);
-void mlkem1024_keygen(uint8_t *ek, uint8_t *dk);
+/* Keygen: seed must be MLKEM_SEED_SIZE (32) bytes of cryptographically random data. */
+void mlkem512_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed);
+void mlkem768_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed);
+void mlkem1024_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed);
 
 void mlkem512_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *m);
 void mlkem768_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *m);

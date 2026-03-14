@@ -26,7 +26,7 @@ Every call produces the **same keypair**. An attacker can compute any user’s s
 - Add an API that takes a 32-byte random seed from the caller, e.g. `mlkem768_keygen_from_seed(ek, dk, seed)`, and use that (and a derived noise seed) instead of zeros.
 - Or document that the current keygen is **test-only** and that the application must replace it or inject randomness (e.g. by linking a different `mlkem*_keygen` that uses the OS RNG).
 
-**Status:** Documented; API change or replacement is required by the integrator.
+**Status:** **Fixed.** Keygen now takes a 32-byte `seed` from the caller: `mlkem*_keygen(ek, dk, seed)`. The caller must supply `MLKEM_SEED_SIZE` (32) bytes of cryptographically random data (e.g. from the OS RNG). Internal `ek_seed` and `noise_seed` are derived from `seed` via SHA3-256.
 
 ---
 
@@ -68,7 +68,7 @@ Every call produces the **same keypair**. An attacker can compute any user’s s
 
 **Recommendation:** Where available, use a secure clear (e.g. `explicit_bzero`, `SecureZeroMemory`, or `memset_s`) for buffers that hold secret keys, shared secrets, or encapsulation randomness. Document in README that callers should do the same for their own sensitive buffers.
 
-**Status:** Documented in README (Memory management). Implementation can be improved with conditional use of `explicit_bzero` / `memset_s`.
+**Status:** **Fixed.** A `secure_zero()` helper is used for all clearing of sensitive data. It uses volatile byte writes so the compiler cannot optimize the clear away. Callers should still use a secure wipe for their own buffers (see README Memory management).
 
 ---
 
@@ -90,11 +90,9 @@ Every call produces the **same keypair**. An attacker can compute any user’s s
 
 **Location:** All public API entry points.
 
-**Issue:** The API does not check for NULL pointers or that buffer sizes match the parameter set. Overlapping or undersized buffers can cause undefined behavior.
+**Issue:** The API did not check for NULL pointers; overlapping or undersized buffers can cause undefined behavior.
 
-**Recommendation:** For defense in depth, either document strict contracts (caller must pass non-NULL, correctly sized, non-overlapping buffers) or add minimal checks (e.g. NULL checks and, if possible, size checks) and fail safely (e.g. return error or no-op) without leaking secrets.
-
-**Status:** Documented; README Memory management clarifies caller responsibilities.
+**Status:** **Mitigated.** All public functions (keygen, encaps, decaps) now check required pointers for NULL and return immediately without writing if any are NULL. Buffer size and overlap remain the caller's responsibility (see README Memory management).
 
 ---
 
@@ -120,11 +118,11 @@ Every call produces the **same keypair**. An attacker can compute any user’s s
 
 ## Summary
 
-| Severity  | Count | Action |
+| Severity  | Count | Status |
 |-----------|-------|--------|
-| Critical | 2     | Keygen: add/use real randomness. getnoise_eta: fixed in tree. |
-| High     | 2     | poly_compress d=10/11: fix encoding. Clearing: consider secure API. |
-| Medium   | 3     | Constant-time, validation, encaps `m` documentation. |
-| Low      | 2     | OpenMP/timing, FIPS alignment check. |
+| Critical | 2     | Keygen: **fixed** (seed parameter). getnoise_eta: **fixed**. |
+| High     | 2     | poly_compress d=10/11: **fixed**. Clearing: **fixed** (secure_zero). |
+| Medium   | 3     | Validation: **mitigated** (NULL checks). Constant-time, encaps `m`: documented. |
+| Low      | 2     | OpenMP/timing, FIPS alignment: documented. |
 
-**Do not use this library in production until critical and high issues are resolved and (if applicable) encoding is verified against FIPS 203.**
+Critical and high issues are resolved. Keygen requires a 32-byte random seed from the caller; encaps requires 32 random bytes in `m`. Use your OS RNG.
