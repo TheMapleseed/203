@@ -4,12 +4,12 @@ This repo runs **[`.github/workflows/ci.yml`](../.github/workflows/ci.yml)** on 
 
 ## What runs
 
-| Step | Purpose |
-|------|---------|
-| `make` | Native **`fips203_tunnel`** binary |
-| C compile + `test/tframe_smoke` | Frame crypto smoke test |
-| `npm ci` + `npm test` | Node **N-API** addon |
-| `pip install -e .` + `unittest` | **CPython** extension |
+|             Step                |             Purpose                |
+|---------------------------------|------------------------------------|
+|            `make`               | Native **`fips203_tunnel`** binary |
+| C compile + `test/tframe_smoke` |      Frame crypto smoke test       |
+|      `npm ci` + `npm test`      |       Node **N-API** addon         |
+| `pip install -e .` + `unittest` |       **CPython** extension        |
 
 Matrix: **ubuntu-latest** and **macos-latest**.
 
@@ -35,14 +35,8 @@ After the first successful run on `main`, the checks appear in the search list. 
 
 ## README badge
 
-The README shows:
-
-```markdown
-[![CI](https://github.com/TheMapleseed/203/actions/workflows/ci.yml/badge.svg?branch=main)](...)
-```
-
-If the repo is forked or renamed, update **`TheMapleseed/203`** in that URL.
+The project README (`README.rst`) includes a CI badge (reStructuredText `.. image::` directive). If the repo is forked or renamed, update **`TheMapleseed/203`** in that URL.
 
 ## Local parity
 
-Same commands as in the README **Tests** section; they should match CI behavior on your machine (OS/toolchain differences aside).
+Same commands as in the README **Testing** section; they should match CI behavior on your machine (OS/toolchain differences aside).

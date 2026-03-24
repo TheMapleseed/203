@@ -1,4 +1,4 @@
-include pyproject.toml setup.py LICENSE README.md MANIFEST.in
+include pyproject.toml setup.py LICENSE README.rst MANIFEST.in
 graft include
 graft src
 graft python

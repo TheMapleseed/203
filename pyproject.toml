@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "fips203-tunnel-native"
 version = "0.1.0"
 description = "Native ML-KEM-768 (FIPS 203) + FIPS203TUNNEL-GCM frames for Python (CPython extension)"
-readme = "README.md"
+readme = { file = "README.rst", content-type = "text/x-rst" }
 requires-python = ">=3.9"
 license = { file = "LICENSE" }
 keywords = ["cryptography", "ml-kem", "post-quantum", "fips203", "native"]
