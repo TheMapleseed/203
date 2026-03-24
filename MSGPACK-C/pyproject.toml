@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "msgpack-c"
+version = "1.0.0"
+description = "msgpack-c: small C23 MessagePack encode/decode library — headers, static lib, and load-verify test tooling (repo: MSGPACK-C). Python 'msgpack' is used only to verify msgpack-c."
+readme = "README.md"
+license = "MIT"
+authors = [
+    { name = "The Maple Seed Inc" }
+]
+keywords = ["msgpack", "messagepack", "serialization", "c", "c23", "library"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries",
+]
+requires-python = ">=3.9"
+dependencies = [
+    "msgpack>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["build", "twine"]
+
+[project.scripts]
+msgpack-c-loadtest = "msgpack_c.cli:run_loadtest"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["msgpack_c", "tests"]
+exclude = ["msgpack_c._build*"]
+
+[tool.setuptools.package-dir]
+"" = "."
+msgpack_c = "msgpack_c"
+tests = "tests"
+
+[tool.setuptools.package-data]
+msgpack_c = ["_build/include/msgpack/msgpack.h", "_build/libmsgpack.a", "_build/load_verify"]
+
+# Only ship Python needed for load test; C test sources stay in repo, not on PyPI
+[tool.setuptools.exclude-package-data]
+tests = ["*.c", "*.h", "requirements-loadtest.txt"]

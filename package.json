@@ -25,6 +25,7 @@
     "js/index.d.ts",
     "binding.gyp",
     "src/node_binding.c",
+    "src/fips203_frame.c",
     "src/mlkem.c",
     "src/randombytes.c",
     "include",

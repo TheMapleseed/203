@@ -1,0 +1,2 @@
+# For load_test.py (load and verification tests)
+msgpack>=1.0.0

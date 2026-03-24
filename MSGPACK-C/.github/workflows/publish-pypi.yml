@@ -1,0 +1,38 @@
+# Publish msgpack-c (our project) to PyPI when a release is created. Repo: MSGPACK-C.
+# Uses PyPI trusted publishing; configure at pypi.org under Your Projects → msgpack-c → Publish → Trusted publishers.
+# No environment needed for private repo.
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:  # allow manual run from Actions tab
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write  # for trusted publishing
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: C build env (Clang, C23) for package build
+        run: sudo apt-get update && sudo apt-get install -y clang
+
+      - name: Python build deps (build, twine)
+        run: python -m pip install build twine
+
+      - name: Build package for PyPI
+        env:
+          CC: clang
+        run: python -m build
+
+      - name: Publish to PyPI (trusted publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        # No credentials needed if trusted publisher is set up for this repo on PyPI.
+        # Otherwise, add env: TWINE_USERNAME=__token__ and TWINE_PASSWORD (secret) for API token.

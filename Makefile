@@ -13,19 +13,22 @@ endif
 
 INCLUDES = -Ivendor/PQClean/common \
 	-Ivendor/PQClean/crypto_kem/ml-kem-768/clean \
+	-IMSGPACK-C/include \
 	-Iinclude
 
 PQCLEAN_COMMON_SRC = vendor/PQClean/common/fips202.c
 PQCLEAN_768_SRC = $(wildcard vendor/PQClean/crypto_kem/ml-kem-768/clean/*.c)
 
 MLKEM_CORE_SRC = src/mlkem.c src/randombytes.c $(PQCLEAN_COMMON_SRC) $(PQCLEAN_768_SRC)
+MSGPACK_C_SRC = MSGPACK-C/src/msgpack.c MSGPACK-C/src/msgpack_reader.c
+FIPS203_MSGPACK_SRC = src/fips203_msgpack.c
 
 all: fips203_tunnel
 
-fips203_tunnel: src/tunnel_main.c src/fips203_frame.c $(MLKEM_CORE_SRC)
+fips203_tunnel: src/tunnel_main.c src/fips203_frame.c $(FIPS203_MSGPACK_SRC) $(MSGPACK_C_SRC) $(MLKEM_CORE_SRC)
 	$(CC) $(CFLAGS) -pthread $(INCLUDES) $^ -o $@ $(LDFLAGS) $(LDLIBS) -pthread
 
-fips203_tunnel_debug: src/tunnel_main.c src/fips203_frame.c $(MLKEM_CORE_SRC)
+fips203_tunnel_debug: src/tunnel_main.c src/fips203_frame.c $(FIPS203_MSGPACK_SRC) $(MSGPACK_C_SRC) $(MLKEM_CORE_SRC)
 	$(CC) -g -O1 -pthread -DTUNNEL_DEBUG=1 -std=c23 -Wall -Wextra -Wpedantic $(INCLUDES) $^ -o $@ $(LDFLAGS) $(LDLIBS) -pthread
 
 clean:

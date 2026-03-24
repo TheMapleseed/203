@@ -1,0 +1,20 @@
+# Build directory
+build/
+
+# Python / packaging
+msgpack_c/_build/
+*.egg-info/
+.eggs/
+dist/
+*.egg
+load_test_*.log
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store

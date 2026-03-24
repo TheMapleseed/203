@@ -25,6 +25,17 @@ The project **vendors** the **PQClean** reference implementation of **ML-KEM-768
 
 **What this is not:** a general-purpose VPN product, a formally verified protocol, or a substitute for a full security audit. Treat it as **experimental cryptography software**—review ``SECURITY.md`` and your deployment threat model before production use.
 
+MessagePack inside ``fips203_tunnel`` (C only)
+==============================================
+
+The **in-tree** ``MSGPACK-C/`` library (``include/msgpack/``, ``src/msgpack.c``, ``src/msgpack_reader.c``) is linked **only** into the ``fips203_tunnel`` binary—not into the Node or Python wheels.
+
+* **Send path:** each stdin line must be **7-bit ASCII** (no UTF-8 multibyte). Non-ASCII lines are ignored with a stderr hint. Valid lines are encoded as a **MessagePack string** object; those bytes are the **plaintext** passed to FIPS203TUNNEL-GCM **seal** and sent on the wire.
+
+* **Receive path:** after **open**, the plaintext is treated as one MessagePack value and **decoded** to a short display line (client and server). Shutdown: type a line that packs to the MsgPack string ``"quit"`` (same as typing ``quit`` from ASCII).
+
+The **Node** / **Python** packages expose only ML-KEM and tunnel **frame** seal/open—not MessagePack helpers.
+
 What you get
 ============
 
@@ -35,7 +46,7 @@ What you get
    * - Artifact
      - Description
    * - ``fips203_tunnel``
-     - C binary: **PSK + ML-KEM-768 handshake**, **FIPS203TUNNEL-GCM** over one **full-duplex TCP** stream, **bounded plaintext queues**, **recv / encrypt / (client) stdin** worker threads, **in-band rekey** with anti-rollback.
+     - C binary: **PSK + ML-KEM-768 handshake**, **FIPS203TUNNEL-GCM** over one **full-duplex TCP** stream; stdin lines (**7-bit ASCII** only) are **MessagePack**-encoded into the plaintext buffer before seal; after open, MsgPack is **decoded** for display. Uses **MSGPACK-C/** C sources. **In-band rekey** with anti-rollback.
    * - ``fips203_native.node``
      - Node addon: **ML-KEM-768** helpers + **tunnel frame** seal/open + **session pack/unpack** (mutable ``Buffer`` session state). Built with **node-gyp** from repo root.
    * - ``fips203_tunnel_native`` (Python)
@@ -171,6 +182,10 @@ Repository layout
      - SHAKE/SHA3 declarations for tunnel + ``mlkem.c``.
    * - ``include/fips203_frame.h``, ``src/fips203_frame.c``
      - Shared **FIPS203TUNNEL-GCM** frame seal/open + portable session pack (tunnel + Node addon + Python).
+   * - ``include/fips203_msgpack.h``, ``src/fips203_msgpack.c``
+     - **Tunnel only:** ASCII validation, MsgPack string pack, decode-to-line (plaintext before/after seal).
+   * - ``MSGPACK-C/include/``, ``MSGPACK-C/src/msgpack.c``, ``MSGPACK-C/src/msgpack_reader.c``
+     - Vendored **MessagePack C** codec (linked only into ``fips203_tunnel``).
    * - ``src/tunnel_main.c``
      - Tunnel protocol, queues, **pthread** workers, signal handling.
    * - ``src/mlkem.c``, ``src/randombytes.c``

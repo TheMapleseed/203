@@ -6,6 +6,8 @@
  *   custom AEAD with GCM-like frame semantics (nonce/AAD/tag layout)
  * - In-band epoch rekey with anti-rollback
  * - Bidirectional bounded plaintext queues + dedicated recv/encrypt threads (single TCP stream)
+ * - Application plaintext: 7-bit ASCII lines → MessagePack string bytes → seal; open → MsgPack decode
+ *   for display (quit = MsgPack string "quit")
  * - Graceful stop: SIGINT/SIGTERM blocked in worker threads; dedicated sigwait thread sets
  *   shutdown, broadcasts queue condition variables, and shutdown(2) the TCP fd (USR2 wakes
  *   sigwait for clean join on normal exit)
@@ -17,6 +19,7 @@
  */
 #include "../include/fips202.h"
 #include "../include/fips203_frame.h"
+#include "../include/fips203_msgpack.h"
 #include "../include/mlkem.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -540,7 +543,7 @@ static void *client_tx_thread(void *arg) {
             ctx->shutdown = 1;
             break;
         }
-        if (n == 4 && memcmp(buf, "quit", 4) == 0) {
+        if (fips203_payload_is_quit(buf, n)) {
             ctx->shutdown = 1;
             break;
         }
@@ -555,7 +558,17 @@ static void *client_stdin_thread(void *arg) {
     while (fgets(line, sizeof(line), stdin) != NULL) {
         size_t raw = strlen(line), n = (raw > 0 && line[raw - 1] == '\n') ? raw - 1 : raw;
         if (n > MAX_MSG) continue;
-        if (plain_q_push(&ctx->shutdown, &ctx->tx_q, (uint8_t *)line, (uint32_t)n) != 0) break;
+        uint8_t mp[MAX_MSG];
+        size_t olen = 0;
+        if (!fips203_msgpack_ascii_valid((uint8_t *)line, n)) {
+            fprintf(stderr, "client: line is not 7-bit ASCII (ignored)\n");
+            continue;
+        }
+        if (fips203_msgpack_pack_line((uint8_t *)line, n, mp, sizeof(mp), &olen) != 0) {
+            fprintf(stderr, "client: MessagePack pack failed (ignored)\n");
+            continue;
+        }
+        if (plain_q_push(&ctx->shutdown, &ctx->tx_q, mp, (uint32_t)olen) != 0) break;
     }
     ctx->shutdown = 1;
     pthread_cond_broadcast(&ctx->tx_q.not_empty);
@@ -646,6 +659,7 @@ static int run_client(const char *host, uint16_t port) {
     ctx.s = &s;
     ctx.fd = fd;
     ctx.shutdown = 0;
+    fprintf(stderr, "client: plaintext = ASCII lines → MessagePack string → encrypt (stdin)\n");
     if (plain_q_init(&ctx.tx_q, qdepth) != 0) {
         fprintf(stderr, "client: out of memory for plaintext queue\n");
         s_async_destroy(&s);
@@ -695,8 +709,11 @@ static int run_client(const char *host, uint16_t port) {
     while (!ctx.shutdown) {
         uint32_t rn = 0;
         if (plain_q_pop(&ctx.shutdown, &ctx.rx_q, rb, &rn) != 0) break;
-        rb[rn] = '\0';
-        printf("client rx: %s\n", (char *)rb);
+        char dline[MAX_MSG * 4];
+        if (fips203_msgpack_format_decoded(rb, rn, dline, sizeof(dline)) == 0)
+            printf("client rx: %s\n", dline);
+        else
+            printf("client rx: (MessagePack decode error)\n");
     }
     ctx.shutdown = 1;
     pthread_cond_broadcast(&ctx.tx_q.not_empty);
@@ -761,9 +778,12 @@ static void *server_recv_thread(void *arg) {
             continue;
         }
         pthread_mutex_unlock(&ctx->s->session_mtx);
-        plain[n] = '\0';
-        printf("server rx: %s\n", (char *)plain);
-        if (n == 4 && memcmp(plain, "quit", 4) == 0) {
+        char dline[MAX_MSG * 4];
+        if (fips203_msgpack_format_decoded(plain, n, dline, sizeof(dline)) == 0)
+            printf("server rx: %s\n", dline);
+        else
+            printf("server rx: (MessagePack decode error)\n");
+        if (fips203_payload_is_quit(plain, n)) {
             ctx->shutdown = 1;
             break;
         }
@@ -845,6 +865,7 @@ static int run_server(uint16_t port) {
     ctx.s = &s;
     ctx.fd = cfd;
     ctx.shutdown = 0;
+    fprintf(stderr, "server: decrypt → MessagePack decode → display (ASCII source lines on client)\n");
     if (plain_q_init(&ctx.tx_q, qdepth) != 0) {
         fprintf(stderr, "server: out of memory for plaintext queue\n");
         s_async_destroy(&s);

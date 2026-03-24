@@ -23,12 +23,13 @@ So: plan for **CPU cross-compiles** first; treat **GPU** as a **separate** optio
 
 ## 2. Target matrix (what you build)
 
-| OS | x86_64 | arm64 | Typical artifact |
-|----|--------|--------|------------------|
-| Linux | ✓ | ✓ | `libfips203_tunnel.so` (manylinux wheels) |
-| macOS | ✓ | ✓ | `libfips203_tunnel.dylib` or **universal2** |
-| Windows | ✓ | ✓ (ARM64) | `fips203_tunnel.dll` |
-| iOS | — | ✓ | **Static** `.a` / **xcframework** (no dynamic loading from untrusted paths on device) |
+| OS      | x86_64 | arm64 | Typical artifact |
+|---------|--------|-------|--------------------------------------------------------------|
+|  Linux  |   ✓    |   ✓   |   `libfips203_tunnel.so` (manylinux wheels)                  |
+|  macOS  |   ✓    |   ✓   |   `libfips203_tunnel.dylib` or **universal2**                |
+| Windows |   ✓    |   ✓   |   `fips203_tunnel.dll`                                       |
+|   iOS   |   —    |   ✓   |   **Static** `.a` / **xcframework** (no dynamic loading from 
+                                untrusted paths on device)                                |
 
 **iOS:** App Store rules + signing: ship a **static library** or **framework** inside your app; Python-on-iOS is uncommon (embedded interpreters like Pyto, or Kivy/BeeWare); **NPM** on mobile usually means **React Native / Capacitor** native modules that wrap the **same C library**.
 
@@ -53,12 +54,12 @@ So: plan for **CPU cross-compiles** first; treat **GPU** as a **separate** optio
 
 **In this repo:** **`pyproject.toml`** + **`setup.py`** + **`src/python_binding.c`** build a CPython extension module **`fips203_tunnel_native._fips203`**, re-exported from **`python/fips203_tunnel_native/`** (same ML-KEM + tunnel frame API as **`js/`**). From the repo root: **`pip install -e .`** then **`python -m unittest discover -s python/tests -v`**.
 
-| Approach | Pros | Cons |
-|----------|------|------|
-| **CPython C API** (current) | Same C sources as Node; one extension per interpreter | Users need a C compiler unless you ship wheels |
-| **CFFI** / **ctypes** on built `.so`/`.dylib` | Fast to ship; no extra language | Manual ABI care |
-| **maturin** + **PyO3** (Rust shim calling C) | Great wheel story | Extra Rust layer |
-| **cibuildwheel** | Builds **manylinux**, **macOS**, **Windows** wheels automatically | Add CI matrix |
+|          Approach               | Pros | Cons |
+|---------------------------------|------|------|
+|  **CPython C API** (current) | Same C sources as Node; one extension per interpreter | Users need a C compiler unless you ship wheels |
+|  **CFFI** / **ctypes** on built `.so`/`.dylib` | Fast to ship; no extra language | Manual ABI care |
+|  **maturin** + **PyO3** (Rust shim calling C) | Great wheel story | Extra Rust layer |
+|  **cibuildwheel** | Builds **manylinux**, **macOS**, **Windows** wheels automatically | Add CI matrix |
 
 **Deliverable (future):** **`pip install fips203-tunnel-native`** with **prebuilt wheels** per `(platform, arch)`; **sdist** + source build works today for development.
 

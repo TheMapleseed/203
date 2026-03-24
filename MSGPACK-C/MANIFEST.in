@@ -1,0 +1,16 @@
+# C library and build (only what make lib load_verify needs)
+include Makefile
+include CMakeLists.txt
+recursive-include include *
+recursive-include src *
+# Tests: only load_verify.c for build; Python for load test
+include tests/load_verify.c
+include tests/__init__.py
+include tests/load_test.py
+# Python package
+recursive-include msgpack_c *.py
+# Docs and packaging
+include README.md
+include SECURITY.md
+include pyproject.toml
+include setup.py
