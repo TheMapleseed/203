@@ -1,0 +1,6 @@
+include pyproject.toml setup.py LICENSE README.md MANIFEST.in
+graft include
+graft src
+graft python
+graft vendor/PQClean/common
+graft vendor/PQClean/crypto_kem/ml-kem-768/clean

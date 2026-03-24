@@ -1,0 +1,38 @@
+{
+  "name": "fips203-tunnel-native",
+  "version": "0.1.0",
+  "description": "Native ML-KEM-768 (FIPS 203) N-API addon for Node.js (deterministic KEM API)",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "main": "js/index.js",
+  "types": "js/index.d.ts",
+  "scripts": {
+    "build": "node-gyp rebuild",
+    "install": "node-gyp-build",
+    "test": "node js/test/node_addon_test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "node-gyp-build": "^4.8.1"
+  },
+  "devDependencies": {
+    "node-gyp": "^10.2.0"
+  },
+  "files": [
+    "js/index.js",
+    "js/index.d.ts",
+    "binding.gyp",
+    "src/node_binding.c",
+    "src/mlkem.c",
+    "src/randombytes.c",
+    "include",
+    "vendor/PQClean/common/fips202.c",
+    "vendor/PQClean/common/fips202.h",
+    "vendor/PQClean/common/randombytes.h",
+    "vendor/PQClean/common/compat.h",
+    "vendor/PQClean/crypto_kem/ml-kem-768/clean"
+  ],
+  "gypfile": true
+}

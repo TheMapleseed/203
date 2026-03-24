@@ -1,13 +1,32 @@
-# Build
+# Node / npm
+node_modules/
+build/
+
+# Python / pip
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+
+# Build outputs
 *.o
 *.a
 *.so
 *.dylib
 *.exe
 a.out
+fips203_tunnel
+fips203_tunnel_debug
+kem_smoke
+test/tframe_smoke
 
-# Editor / OS
+# macOS / Xcode
+*.dSYM
 .DS_Store
+
+# Editor
 *.swp
 *.swo
 *~
+test/tframe_smoke

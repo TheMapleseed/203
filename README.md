@@ -1,131 +1,119 @@
-# ml-kem
+# FIPS 203 ML-KEM-768 tunnel
 
-A C23 compliant implementation of FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism (ML-KEM).
+## Primary design (this **is** `fips203_tunnel`)
 
-## Overview
+The **default** `make` output is **not** a single-threaded send/recv loop. It is **always**:
 
-This library provides a clean, C23-compliant implementation of ML-KEM supporting all three parameter sets:
+- **One TCP connection**, full-duplex.
+- **Bidirectional bounded plaintext queues** with **explicit memory limits** (see below).
+- **Background paths:**
+  - **Decrypt:** a **recv thread** reads frames from the socket, decrypts under a session mutex, pushes plaintext to the RX queue (client: main prints; server: echo path).
+  - **Encrypt:** a **TX thread** pops plaintext from the TX queue, runs `maybe_initiate_rekey` when needed, encrypts + sends under the same mutex.
+  - **Client:** extra **stdin thread** feeds the TX queue so typing is not blocked on crypto/network.
 
-- **ML-KEM-512**: Security level 1 (128-bit quantum security)
-- **ML-KEM-768**: Security level 3 (192-bit quantum security)
-- **ML-KEM-1024**: Security level 5 (256-bit quantum security)
+There is **no** alternate “sync-only” tunnel binary—this architecture is the only implementation in `src/tunnel_main.c`.
 
-## Features
+Other pieces:
 
-- C23 compliant with `<stdbit.h>` and modern C features
-- Clean, readable implementation following FIPS 203 specification
-- Support for all three ML-KEM parameter sets
-- **Multi-threaded (OpenMP)**: parallel NTT/invNTT, polyvec add/compress/decompress/uniform_eta, and coefficient loops for faster keygen, encaps, and decaps; scales with core count when built with `-fopenmp`
-- Constant-time implementation considerations
-- Portable C implementation
+- **Handshake:** ML-KEM-768 (`src/mlkem.c` → PQClean `ml-kem-768/clean`)
+- **Record layer:** FIPS203TUNNEL-GCM (SHAKE256 + SHA3-256 AEAD-style framing in `src/tunnel_main.c`)
+- **Rekey:** client-driven epoch rotation; async wait coordinated with `pthread_cond_t` between TX and recv threads
 
-## Building
-
-Single-threaded (no OpenMP):
+## Build
 
 ```bash
-cd src && gcc -std=c23 -O2 -Wall -Wextra -c mlkem.c fips202.c poly.c ntt.c
+make
 ```
 
-Multi-threaded (recommended for faster encrypt/decrypt; scales with core count):
+Produces **`fips203_tunnel`** (linked with **`-pthread`**). Optional: `make fips203_tunnel_debug` (rekey lines on stderr).
+
+## Run
 
 ```bash
-cd src && gcc -std=c23 -O2 -Wall -Wextra -fopenmp -c mlkem.c fips202.c poly.c ntt.c
+export TUNNEL_PSK_HEX=<64 hex chars>
+export TUNNEL_CLIENT_ID=<label>
+export TUNNEL_SERVER_ID=<label>
+./fips203_tunnel server <port>
+./fips203_tunnel client <ip> <port>
 ```
 
-Link with `-fopenmp` when building an executable if you use the multi-threaded object files.
+## Shutdown and fault tolerance
 
-**Note:** On macOS, the system Clang does not support OpenMP. Either build without `-fopenmp` (threading disabled, code still works) or install GCC/OpenMP (e.g. `brew install libomp` and use `-Xpreprocessor -fopenmp -lomp` with clang, or use Homebrew’s `gcc`).
+**Tunnel binary (`fips203_tunnel`):** After the handshake completes, **SIGINT** and **SIGTERM** are handled cooperatively: a dedicated thread uses `sigwait` (signals are blocked in worker threads), sets the shutdown flag, broadcasts the plaintext queue condition variables, and calls `shutdown(2)` on the TCP socket so blocked `recv` paths wake. Worker threads are **joined** before exit. During **handshake only**, default signal behavior still applies (e.g. Ctrl+C can terminate the process abruptly). **SIGUSR2** is reserved internally to wake the signal thread on normal shutdown.
 
-## Usage
+**Node / Python bindings:** The addon and C extension expose **synchronous** seal/open APIs only—there is **no** in-process TCP server or long-lived event loop. **“Restart”** means **re-import / new interpreter or Node process**, or reinstalling the package if the build was wrong—not a runtime restart inside the library.
 
-```c
-#include "mlkem.h"
-#include <string.h>  /* for memcpy; use your OS RNG for seed and m */
+**pip / npm installs:** A failed `pip install` / `npm install` typically does not leave a half-installed package in site-packages / `node_modules` (pip rolls back; npm may leave a partial tree—`rm -rf node_modules && npm install` is the usual recovery). Use a **venv** / clean tree for reproducible builds. For releases, validate with `python -m build` / `twine check` and `npm pack` (or `npm publish --dry-run`) in CI.
 
-int main(void) {
-    // ML-KEM-768 example
-    uint8_t seed[32];       /* 32 bytes from cryptographic RNG */
-    uint8_t ek[MLKEM768_EK_SIZE];
-    uint8_t dk[MLKEM768_DK_SIZE];
-    uint8_t m[32];          /* 32 bytes from cryptographic RNG per encaps */
-    uint8_t c[MLKEM768_CT_SIZE];
-    uint8_t k[MLKEM768_SS_SIZE];
+## Memory limits (plaintext queues)
 
-    // Get random seed (e.g. from getrandom(), /dev/urandom, or BCryptGenRandom)
-    // randombytes(seed, 32);
-    // For demo only: do not use zeros in production
-    memset(seed, 0, 32);
+Heap use is dominated by the ring buffers (`plain_slot_t` × depth per queue). Defaults keep this **bounded**:
 
-    // Generate keypair from seed
-    mlkem768_keygen(ek, dk, seed);
+| Variable | Default | Meaning |
+|----------|---------|--------|
+| `TUNNEL_MAX_QUEUE_MB` | `32` | Max **mebibytes** reserved **per** plaintext queue (TX or RX). |
+| `TUNNEL_MAX_QUEUE_BYTES` | *(unset)* | Overrides `MB` if set: exact max **bytes** per queue. |
+| `TUNNEL_QUEUE_DEPTH` | `64` | Desired slot count; **clamped** so `depth × sizeof(slot) ≤` per-queue cap and ≤ 4096. |
 
-    // Get random m for encapsulation
-    // randombytes(m, 32);
-    memset(m, 0, 32);
+Invalid combinations (e.g. budget smaller than two slots) **fail at startup** with an error. `calloc` failure is reported as out-of-memory. Queues are **zeroed** on teardown.
 
-    // Encapsulate
-    mlkem768_encaps(c, k, ek, m);
+Also: `TUNNEL_REKEY_INTERVAL` for rekey cadence.
 
-    // Decapsulate
-    uint8_t k2[MLKEM768_SS_SIZE];
-    mlkem768_decaps(k2, c, dk);
+## Layout
 
-    // k and k2 should be equal
-}
+| Path | Role |
+|------|------|
+| `include/mlkem.h`, `include/params.h` | Public ML-KEM-768 API |
+| `include/fips202.h` | SHAKE/SHA3 declarations used by tunnel + `mlkem.c` |
+| `include/fips203_frame.h`, `src/fips203_frame.c` | Shared **FIPS203TUNNEL-GCM** frame seal/open + portable session pack (used by `tunnel_main.c` and the Node addon) |
+| `src/tunnel_main.c` | Tunnel protocol, **queues, pthread workers** (default behavior) |
+| `src/mlkem.c`, `src/randombytes.c` | KEM wrapper + OS RNG shim for PQClean |
+| `vendor/PQClean/common/` | Keccak / FIPS202 + `randombytes.h` + `compat.h` |
+| `vendor/PQClean/crypto_kem/ml-kem-768/clean/` | ML-KEM-768 reference implementation |
+| `js/index.js`, `js/index.d.ts` | Node **N-API** glue (loads `build/Release/*.node` from repo root) |
+| `js/test/node_addon_test.js` | Addon smoke tests (`npm test`) |
+| `pyproject.toml`, `setup.py`, `MANIFEST.in` | **pip / PyPI** packaging (CPython extension) |
+| `src/python_binding.c` | Python **C API** module (`fips203_tunnel_native._fips203`) |
+| `python/fips203_tunnel_native/` | Python package (`__init__.py` re-exports native API) |
+| `python/tests/` | `unittest` smoke tests (`pip-test` / `python -m unittest discover -s python/tests -v`) |
+
+## Multi-platform, Python, NPM, mobile
+
+The default build is a **single C binary** for development. A full **macOS / iOS / Windows / Linux (x86_64 + arm64)** rollout with **Python wheels** and **NPM native addons**, plus notes on **CPU vs GPU (WebGPU)**, is outlined in **`docs/CROSS_PLATFORM.md`**.
+
+### NPM (ML-KEM-768 native addon)
+
+From the repo root (needs **Node ≥ 18** and build tools: **Xcode CLT** on macOS, **build-essential** on Linux, **Visual Studio Build Tools** on Windows):
+
+```bash
+npm install
+npm test
 ```
 
-## API
+This builds **`fips203_native.node`** via **node-gyp** + **node-gyp-build** and exposes:
 
-### Key Generation
-`seed` must be `MLKEM_SEED_SIZE` (32) bytes of cryptographically random data.
+- **ML-KEM-768:** deterministic **`mlkem768KeygenSync` / `mlkem768EncapsSync` / `mlkem768DecapsSync`**
+- **Tunnel frames (binary in/out):** **`tunnelFrameSealSync` / `tunnelFrameOpenSync`** — mutable **`Buffer`** session state (**200 bytes**, see **`getTunnelFrameSizes().SESSION_STATE_BYTES`**), arbitrary plaintext up to **4096 bytes** per frame, wire output for the same byte layout the **`fips203_tunnel`** binary uses on the TCP stream. **`tunnelSessionPackSync` / `tunnelSessionUnpackSync`** serialize the session (**216 bytes**, big-endian) for storage or IPC.
 
-```c
-void mlkem512_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed);
-void mlkem768_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed);
-void mlkem1024_keygen(uint8_t *ek, uint8_t *dk, const uint8_t *seed);
+Session state must match a post-handshake tunnel session (or a test harness with symmetric tx/rx keys). Use **`getTunnelFrameSizes()`** for limits. The full TCP tunnel remains the **`fips203_tunnel`** binary; the addon is for embedding crypto in JS without going through sockets.
+
+`make npm-install` / `make npm-test` run the same commands.
+
+### pip / PyPI (CPython extension)
+
+Same crypto surface as the Node addon, exposed as **`fips203_tunnel_native`** (import name uses underscores; PyPI **project name** is **`fips203-tunnel-native`**).
+
+```bash
+pip install -e .    # editable, from repo root (needs a C compiler)
+# or: pip install fips203-tunnel-native   # after publishing to PyPI
+python -m unittest discover -s python/tests -v
 ```
 
-### Encapsulation
-```c
-void mlkem512_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *m);
-void mlkem768_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *m);
-void mlkem1024_encaps(uint8_t *c, uint8_t *ss, const uint8_t *ek, const uint8_t *m);
-```
+- **Mutable tunnel session** for `tunnel_frame_seal` / `tunnel_frame_open`: use **`bytearray`** of length `get_tunnel_frame_sizes()["SESSION_STATE_BYTES"]` (200 bytes), not `str`.
+- **`setup.py`** uses **relative** paths only (required for sdists / editable installs).
 
-### Decapsulation
-```c
-void mlkem512_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk);
-void mlkem768_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk);
-void mlkem1024_decaps(uint8_t *ss, const uint8_t *c, const uint8_t *dk);
-```
-
-## Sizes
-
-| Parameter Set | Public Key (ek) | Secret Key (dk) | Ciphertext (c) | Shared Secret (ss) |
-|---------------|-----------------|-----------------|----------------|--------------------|
-| ML-KEM-512    | 800 bytes       | 1632 bytes      | 768 bytes      | 32 bytes           |
-| ML-KEM-768    | 1184 bytes      | 2400 bytes      | 1088 bytes     | 32 bytes           |
-| ML-KEM-1024   | 1568 bytes      | 3168 bytes      | 1568 bytes     | 32 bytes           |
-
-## Memory management
-
-- **Caller allocates**: All buffers (`ek`, `dk`, `c`, `ss`, `m`) are provided by the caller. Use the sizes in the table above or the `MLKEM*_EK_SIZE`, `MLKEM*_DK_SIZE`, etc. macros from `mlkem.h` so each buffer has at least the required length.
-- **No heap**: The library does not use `malloc`/`free`. It only uses caller-provided pointers and stack-allocated temporaries. No internal static mutable state.
-- **Sensitive data**: The implementation clears its own stack-allocated secrets (e.g. secret key vectors, noise polynomials) with `memset(..., 0, ...)` before returning. **You are responsible** for clearing any sensitive data you hold:
-  - When you are done with `dk`, `ss`, or the encapsulation randomness `m`, overwrite them with zeros (or use a secure wipe such as `explicit_bzero` / `memset_s` where available) so the compiler is less likely to remove the clearing.
-  - Public values `ek` and `c` need not be wiped for secrecy; wipe them if you care about hiding that a key or ciphertext was used.
-- **Thread safety**: Safe to call from multiple threads with different buffers; no shared mutable globals. With OpenMP, each invocation uses internal parallelism over its own data.
-
-## Security
-
-See **[SECURITY.md](SECURITY.md)** for the security review. Keygen requires a 32-byte random **seed** from the caller; encaps requires 32 random bytes in **m**. Use your OS RNG (e.g. `getrandom`, `/dev/urandom`, `BCryptGenRandom`) to fill them. NULL pointers for required buffers are ignored (no-op).
-
-## Specification
-
-This implementation follows [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (August 2024):
-- Module-Lattice-Based Key-Encapsulation Mechanism Standard
+`make pip-install` / `make pip-test` run the same commands (`python3 -m pip`).
 
 ## License
 
-MIT License - See LICENSE file for details.
+See `LICENSE`.

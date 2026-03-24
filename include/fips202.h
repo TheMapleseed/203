@@ -1,3 +1,8 @@
+/*
+ * Minimal SHA3/SHAKE interface used by project code.
+ * This header is intentionally small and only exposes the functions
+ * required by wrappers and tunnel key derivation paths.
+ */
 #ifndef MLKEM_FIPS202_H
 #define MLKEM_FIPS202_H
 
