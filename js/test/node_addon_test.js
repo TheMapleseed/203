@@ -7,8 +7,8 @@ const {
   mlkem768EncapsSync,
   mlkem768DecapsSync,
   getSizes,
-  tunnelFrameSealSync,
-  tunnelFrameOpenSync,
+  tunnelSendAsciiLineSync,
+  tunnelRecvAsciiLineSync,
   tunnelSessionPackSync,
   tunnelSessionUnpackSync,
   getTunnelFrameSizes,
@@ -43,23 +43,25 @@ assert.strictEqual(tf.TAG, 16);
 assert.strictEqual(tf.SESSION_PACK_HEADER_U32_BE_0, 0x46323033);
 assert.strictEqual(tf.SESSION_PACK_HEADER_U32_BE_1, 0x53310001);
 
-/* Symmetric session (tx keys == rx keys) for loopback frame test — not a real tunnel role. */
+/* Symmetric session (tx keys == rx keys) for loopback — not a real tunnel role split. */
 const st = Buffer.alloc(tf.SESSION_STATE_BYTES, 0);
 st.fill(0x42, 0, 32);
 st.fill(0x43, 32, 64);
 st.copy(st, 64, 0, 32);
-st.copy(st, 96, 32, 64); /* txm -> rxm; Buffer.copy(target, tgtStart, srcStart, srcEnd) */
+st.copy(st, 96, 32, 64);
 st.fill(0x44, 128, 140);
-st.copy(st, 140, 128, 140); /* txb (12 B) -> rxb; (target, tgtStart, srcStart, srcEnd exclusive) */
+st.copy(st, 140, 128, 140);
 
-const plain = Buffer.from([0, 1, 2, 255, 0xfe, 0x00, 0x0a]);
-const wire1 = tunnelFrameSealSync(st, plain);
+const line1 = Buffer.from('  hello  world  ');
+const wire1 = tunnelSendAsciiLineSync(st, line1);
 assert.ok(wire1.length <= tf.MAX_WIRE);
-const opened1 = tunnelFrameOpenSync(st, wire1);
-assert.deepStrictEqual(opened1, plain);
-const wire2 = tunnelFrameSealSync(st, Buffer.from('second'));
-const opened2 = tunnelFrameOpenSync(st, wire2);
-assert.deepStrictEqual(opened2, Buffer.from('second'));
+const out1 = tunnelRecvAsciiLineSync(st, wire1);
+assert.deepStrictEqual(out1, line1);
+
+const line2 = Buffer.from('second');
+const wire2 = tunnelSendAsciiLineSync(st, line2);
+const out2 = tunnelRecvAsciiLineSync(st, wire2);
+assert.deepStrictEqual(out2, line2);
 
 const packed = tunnelSessionPackSync(st);
 assert.strictEqual(packed.length, tf.SESSION_PACKED_BYTES);
@@ -67,4 +69,4 @@ const stRound = tunnelSessionUnpackSync(packed);
 assert.strictEqual(stRound.length, tf.SESSION_STATE_BYTES);
 assert.deepStrictEqual(stRound, st, 'pack/unpack must restore session bytes');
 
-console.log('fips203-tunnel-native: ML-KEM-768 + tunnel frame roundtrip OK');
+console.log('fips203-tunnel-native: ML-KEM-768 + tunnel MsgPack ASCII roundtrip OK');

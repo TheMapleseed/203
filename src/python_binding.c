@@ -1,9 +1,11 @@
 /*
- * CPython extension: ML-KEM-768 + FIPS203TUNNEL-GCM frames (mirrors js/ N-API surface).
- * Mutable tunnel session: use bytearray length SESSION_STATE_BYTES for seal/open.
+ * CPython extension: ML-KEM-768 + FIPS203TUNNEL-GCM tunnel (mirrors js/ N-API surface).
+ * Tunnel application data: 7-bit ASCII lines ↔ one MsgPack string per frame only (same as fips203_tunnel).
+ * Mutable session: bytearray length SESSION_STATE_BYTES (200).
  */
 #define PY_SSIZE_T_CLEAN
 #include "fips203_frame.h"
+#include "fips203_msgpack.h"
 #include "mlkem.h"
 #include "params.h"
 #include <Python.h>
@@ -153,34 +155,42 @@ static PyObject *py_get_tunnel_frame_sizes(PyObject *self, PyObject *args) {
     return d;
 }
 
-static PyObject *py_tunnel_frame_seal(PyObject *self, PyObject *args) {
+static PyObject *py_tunnel_send_ascii_line(PyObject *self, PyObject *args) {
     (void)self;
     PyObject *session_obj;
-    const char *plain;
-    Py_ssize_t plain_len;
-    if (!PyArg_ParseTuple(args, "Oy#", &session_obj, &plain, &plain_len)) return NULL;
+    const char *ascii;
+    Py_ssize_t ascii_len;
+    if (!PyArg_ParseTuple(args, "Oy#", &session_obj, &ascii, &ascii_len)) return NULL;
     uint8_t *st = NULL;
     Py_ssize_t st_len = 0;
     if (require_bytearray_session(session_obj, &st, &st_len) != 0) return NULL;
-    if (plain_len > (Py_ssize_t)FIPS203_TUNNEL_MAX_MSG) {
-        PyErr_SetString(PyExc_ValueError, "plaintext exceeds MAX_MSG");
+    uint8_t mp[FIPS203_TUNNEL_MAX_MSG + 64];
+    size_t mp_len = 0;
+    if (fips203_msgpack_pack_line((const uint8_t *)ascii, (size_t)ascii_len, mp, sizeof(mp), &mp_len) != 0) {
+        PyErr_SetString(PyExc_ValueError, "tunnel_send_ascii_line: not valid 7-bit ASCII or pack failed");
+        return NULL;
+    }
+    if (mp_len > (size_t)FIPS203_TUNNEL_MAX_MSG) {
+        PyErr_SetString(PyExc_ValueError, "tunnel_send_ascii_line: MsgPack payload exceeds MAX_MSG");
         return NULL;
     }
     fips203_tunnel_session_core_t session;
     memcpy(&session, st, sizeof(session));
     uint8_t stack_wire[FIPS203_TUNNEL_MAX_WIRE];
     uint32_t wire_len = 0;
-    if (fips203_frame_seal(&session, (const uint8_t *)plain, (uint32_t)plain_len, stack_wire, sizeof(stack_wire), &wire_len) != 0) {
+    if (fips203_frame_seal(&session, mp, (uint32_t)mp_len, stack_wire, sizeof(stack_wire), &wire_len) != 0) {
         memset(&session, 0, sizeof(session));
-        PyErr_SetString(PyExc_ValueError, "tunnel_frame_seal failed (bad state or limits)");
+        memset(mp, 0, sizeof(mp));
+        PyErr_SetString(PyExc_ValueError, "tunnel_send_ascii_line: seal failed");
         return NULL;
     }
     memcpy(st, &session, sizeof(session));
     memset(&session, 0, sizeof(session));
+    memset(mp, 0, sizeof(mp));
     return PyBytes_FromStringAndSize((const char *)stack_wire, (Py_ssize_t)wire_len);
 }
 
-static PyObject *py_tunnel_frame_open(PyObject *self, PyObject *args) {
+static PyObject *py_tunnel_recv_ascii_line(PyObject *self, PyObject *args) {
     (void)self;
     PyObject *session_obj;
     const char *wire;
@@ -199,14 +209,21 @@ static PyObject *py_tunnel_frame_open(PyObject *self, PyObject *args) {
     uint32_t n_out = 0;
     if (fips203_frame_open(&session, (const uint8_t *)wire, (uint32_t)wire_len, plain, &n_out) != 0) {
         memset(&session, 0, sizeof(session));
-        PyErr_SetString(PyExc_ValueError, "tunnel_frame_open failed (auth/seq/epoch)");
+        PyErr_SetString(PyExc_ValueError, "tunnel_recv_ascii_line: open failed");
         return NULL;
     }
     memcpy(st, &session, sizeof(session));
     memset(&session, 0, sizeof(session));
-    PyObject *out = PyBytes_FromStringAndSize((const char *)plain, (Py_ssize_t)n_out);
+    char dec[FIPS203_TUNNEL_MAX_MSG + 1];
+    size_t dec_len = 0;
+    if (fips203_msgpack_decode_string_only(plain, n_out, dec, sizeof(dec), &dec_len) != 0) {
+        memset(plain, 0, sizeof(plain));
+        PyErr_SetString(PyExc_ValueError,
+                         "tunnel_recv_ascii_line: frame is not one MessagePack string (tunnel uses MsgPack only)");
+        return NULL;
+    }
     memset(plain, 0, sizeof(plain));
-    return out;
+    return PyBytes_FromStringAndSize(dec, (Py_ssize_t)dec_len);
 }
 
 static PyObject *py_tunnel_session_pack(PyObject *self, PyObject *args) {
@@ -254,8 +271,10 @@ static PyMethodDef methods[] = {
     {"mlkem768_decaps", py_mlkem768_decaps, METH_VARARGS, "mlkem768_decaps(ct, dk) -> ss bytes"},
     {"get_sizes", py_get_sizes, METH_NOARGS, "ML-KEM size constants"},
     {"get_tunnel_frame_sizes", py_get_tunnel_frame_sizes, METH_NOARGS, "Tunnel frame / session buffer sizes"},
-    {"tunnel_frame_seal", py_tunnel_frame_seal, METH_VARARGS, "tunnel_frame_seal(session_bytearray, plaintext: bytes) -> wire bytes"},
-    {"tunnel_frame_open", py_tunnel_frame_open, METH_VARARGS, "tunnel_frame_open(session_bytearray, wire: bytes) -> plaintext bytes"},
+    {"tunnel_send_ascii_line", py_tunnel_send_ascii_line, METH_VARARGS,
+     "tunnel_send_ascii_line(session, ascii_line: bytes) -> wire (MsgPack string frame only)"},
+    {"tunnel_recv_ascii_line", py_tunnel_recv_ascii_line, METH_VARARGS,
+     "tunnel_recv_ascii_line(session, wire: bytes) -> ascii_line bytes (MsgPack string only)"},
     {"tunnel_session_pack", py_tunnel_session_pack, METH_VARARGS, "tunnel_session_pack(session: bytes) -> packed bytes"},
     {"tunnel_session_unpack", py_tunnel_session_unpack, METH_VARARGS, "tunnel_session_unpack(packed: bytes) -> session bytes"},
     {NULL, NULL, 0, NULL},
@@ -264,7 +283,7 @@ static PyMethodDef methods[] = {
 static struct PyModuleDef module = {
     PyModuleDef_HEAD_INIT,
     .m_name = "_fips203",
-    .m_doc = "Native ML-KEM-768 and FIPS203TUNNEL-GCM frame helpers.",
+    .m_doc = "Native ML-KEM-768 and FIPS203TUNNEL-GCM tunnel (ASCII lines as MsgPack strings per frame only).",
     .m_size = -1,
     .m_methods = methods,
 };

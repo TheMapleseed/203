@@ -7,9 +7,11 @@ This repo runs **[`.github/workflows/ci.yml`](../.github/workflows/ci.yml)** on 
 |             Step                |             Purpose                |
 |---------------------------------|------------------------------------|
 |            `make`               | Native **`fips203_tunnel`** binary |
+|      `make check-msgpack`      | C **MSGPACK-C** pack/unpack string round-trip |
 | C compile + `test/tframe_smoke` |      Frame crypto smoke test       |
-|      `npm ci` + `npm test`      |       Node **N-API** addon         |
-| `pip install -e .` + `unittest` |       **CPython** extension        |
+| `npm ci` + `npm run build` + `npm test` | Node **N-API** addon      |
+| `pip install -e .` + `unittest` |       **CPython** extension (editable) |
+| `python -m build` + install wheel + `unittest` | **PEP 517** wheel from sdist |
 
 Matrix: **ubuntu-latest** and **macos-latest**.
 

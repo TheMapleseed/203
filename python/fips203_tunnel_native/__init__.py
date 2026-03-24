@@ -1,8 +1,12 @@
 """
-fips203-tunnel-native — ML-KEM-768 and FIPS203TUNNEL-GCM frame helpers (CPython extension).
+fips203-tunnel-native — ML-KEM-768 and FIPS203 tunnel over **MessagePack string frames only**.
 
-Mutable tunnel session state for seal/open: use ``bytearray`` of length
-``get_tunnel_frame_sizes()[\"SESSION_STATE_BYTES\"]`` (200), same as Node Buffers.
+Tunnel **application data** is **7-bit ASCII** lines, encoded as **one MessagePack string object
+per frame** (same as ``fips203_tunnel`` stdin). There is no API to seal arbitrary binary as
+tunnel payload: use ``tunnel_send_ascii_line`` / ``tunnel_recv_ascii_line`` only.
+
+Mutable session state: ``bytearray`` of length ``get_tunnel_frame_sizes()[\"SESSION_STATE_BYTES\"]``
+(200 bytes).
 """
 
 from __future__ import annotations
@@ -13,8 +17,8 @@ from fips203_tunnel_native._fips203 import (
     mlkem768_decaps,
     mlkem768_encaps,
     mlkem768_keygen,
-    tunnel_frame_open,
-    tunnel_frame_seal,
+    tunnel_recv_ascii_line,
+    tunnel_send_ascii_line,
     tunnel_session_pack,
     tunnel_session_unpack,
 )
@@ -25,8 +29,8 @@ __all__ = [
     "mlkem768_decaps",
     "mlkem768_encaps",
     "mlkem768_keygen",
-    "tunnel_frame_open",
-    "tunnel_frame_seal",
+    "tunnel_recv_ascii_line",
+    "tunnel_send_ascii_line",
     "tunnel_session_pack",
     "tunnel_session_unpack",
 ]

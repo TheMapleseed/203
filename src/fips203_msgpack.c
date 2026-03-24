@@ -172,6 +172,34 @@ int fips203_msgpack_format_decoded(const uint8_t *data, size_t len, char *buf, s
     return rc == 0 ? 0 : -1;
 }
 
+int fips203_msgpack_decode_string_only(const uint8_t *data, size_t len, char *buf, size_t bufsz, size_t *out_len) {
+    if (!out_len || bufsz == 0) return -1;
+    msgpack_reader r;
+    msgpack_reader_init(&r, data, len);
+    msgpack_reader_set_limits(&r, 64, 8u * 1024u * 1024u);
+    msgpack_object obj;
+    memset(&obj, 0, sizeof(obj));
+    if (msgpack_read_object(&r, &obj) != 0) return -1;
+    if (r.position != len) {
+        msgpack_object_free(&obj);
+        return -1;
+    }
+    if (!is_str_type(obj.type)) {
+        msgpack_object_free(&obj);
+        return -1;
+    }
+    uint32_t sz = obj.as.str.size;
+    if ((size_t)sz >= bufsz) {
+        msgpack_object_free(&obj);
+        return -1;
+    }
+    memcpy(buf, obj.as.str.ptr, (size_t)sz);
+    buf[sz] = '\0';
+    *out_len = (size_t)sz;
+    msgpack_object_free(&obj);
+    return 0;
+}
+
 static int msgpack_is_quit_str(const uint8_t *p, uint32_t n) {
     msgpack_reader r;
     msgpack_reader_init(&r, p, n);

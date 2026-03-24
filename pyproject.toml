@@ -8,7 +8,8 @@ version = "0.1.0"
 description = "Native ML-KEM-768 (FIPS 203) + FIPS203TUNNEL-GCM frames for Python (CPython extension)"
 readme = { file = "README.rst", content-type = "text/x-rst" }
 requires-python = ">=3.9"
-license = { file = "LICENSE" }
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 keywords = ["cryptography", "ml-kem", "post-quantum", "fips203", "native"]
 classifiers = [
   "Programming Language :: Python :: 3",
@@ -17,8 +18,14 @@ classifiers = [
   "Topic :: Security :: Cryptography",
 ]
 
+[project.urls]
+Homepage = "https://github.com/TheMapleseed/203"
+Repository = "https://github.com/TheMapleseed/203"
+Issues = "https://github.com/TheMapleseed/203/issues"
+
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "build"]
 
 [tool.setuptools.packages.find]
 where = ["python"]
+include = ["fips203_tunnel_native*"]

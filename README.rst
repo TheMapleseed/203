@@ -25,16 +25,29 @@ The project **vendors** the **PQClean** reference implementation of **ML-KEM-768
 
 **What this is not:** a general-purpose VPN product, a formally verified protocol, or a substitute for a full security audit. Treat it as **experimental cryptography software**—review ``SECURITY.md`` and your deployment threat model before production use.
 
-MessagePack inside ``fips203_tunnel`` (C only)
-==============================================
+End-to-end tunnel path (two peers)
+===================================
 
-The **in-tree** ``MSGPACK-C/`` library (``include/msgpack/``, ``src/msgpack.c``, ``src/msgpack_reader.c``) is linked **only** into the ``fips203_tunnel`` binary—not into the Node or Python wheels.
+There is **one TCP connection** between peers. After the **PSK + ML-KEM-768 handshake** on that socket, **all application data** uses **FIPS203TUNNEL-GCM**: an AEAD record layer (GCM-like nonce, AAD, and tag layout; implemented with **SHAKE256** + **SHA3-256**, not NIST AES-GCM). That **is** the encrypted “GCM” tunnel: you never send cleartext MsgPack on the wire.
 
-* **Send path:** each stdin line must be **7-bit ASCII** (no UTF-8 multibyte). Non-ASCII lines are ignored with a stderr hint. Valid lines are encoded as a **MessagePack string** object; those bytes are the **plaintext** passed to FIPS203TUNNEL-GCM **seal** and sent on the wire.
+Application text uses **MessagePack** only **inside** that AEAD layer: MsgPack bytes are the **plaintext** input to ``seal``; ciphertext is what crosses the network.
 
-* **Receive path:** after **open**, the plaintext is treated as one MessagePack value and **decoded** to a short display line (client and server). Shutdown: type a line that packs to the MsgPack string ``"quit"`` (same as typing ``quit`` from ASCII).
+**Sender** (one ``fips203_tunnel`` process, e.g. client):
 
-The **Node** / **Python** packages expose only ML-KEM and tunnel **frame** seal/open—not MessagePack helpers.
+#. **ASCII** line (7-bit text, including spaces and alignment) → **MSGPACK-C** encodes one **MessagePack string** (binary MsgPack payload).
+#. That MsgPack blob is the **plaintext** to **FIPS203TUNNEL-GCM** ``seal`` → **authenticated ciphertext** (frame bytes).
+#. **Ciphertext** frames go out on **TCP** to the peer.
+
+**Receiver** (another ``fips203_tunnel`` process, e.g. server):
+
+#. **``open``** (**FIPS203TUNNEL-GCM** decrypt + verify) → same MsgPack bytes that were sealed.
+#. **MSGPACK-C** decodes that single string → **same ASCII bytes** as on the sender: **identical spacing and alignment**, byte-for-byte.
+
+Chain: **MsgPack → FIPS203TUNNEL-GCM seal → TCP (ciphertext) → FIPS203TUNNEL-GCM open → MsgPack → same ASCII.**
+
+**Stdin/stdout:** non-ASCII lines are ignored (stderr hint). After decrypt, strings are decoded for display; shutdown is MsgPack ``"quit"``. The in-tree **``MSGPACK-C/``** code is linked into ``fips203_tunnel`` **and** into the Python/Node modules so bindings match the binary.
+
+The **Node** / **Python** APIs expose tunnel **send/receive** only for that MsgPack-line path (no raw application binary frames).
 
 What you get
 ============
@@ -48,9 +61,9 @@ What you get
    * - ``fips203_tunnel``
      - C binary: **PSK + ML-KEM-768 handshake**, **FIPS203TUNNEL-GCM** over one **full-duplex TCP** stream; stdin lines (**7-bit ASCII** only) are **MessagePack**-encoded into the plaintext buffer before seal; after open, MsgPack is **decoded** for display. Uses **MSGPACK-C/** C sources. **In-band rekey** with anti-rollback.
    * - ``fips203_native.node``
-     - Node addon: **ML-KEM-768** helpers + **tunnel frame** seal/open + **session pack/unpack** (mutable ``Buffer`` session state). Built with **node-gyp** from repo root.
+     - Node addon: **ML-KEM-768** helpers + **tunnel** send/receive as **MessagePack string frames** (7-bit ASCII lines only, same as ``fips203_tunnel``) + **session pack/unpack**. Built with **node-gyp** from repo root.
    * - ``fips203_tunnel_native`` (Python)
-     - Same cryptographic surface as the Node addon; mutable ``bytearray`` session state and Python wrappers in ``python/fips203_tunnel_native/``.
+     - Same as the Node addon: **MsgPack-only** tunnel line API + ML-KEM + session pack/unpack; ``python/fips203_tunnel_native/``.
 
 Cryptographic stack (short)
 ===========================
@@ -141,7 +154,7 @@ Invalid combinations **fail at startup**. **``TUNNEL_REKEY_INTERVAL``** controls
 Testing
 =======
 
-Local checks mirror **GitHub Actions** (``.github/workflows/ci.yml``): **Ubuntu** and **macOS** run ``make``, a small **C frame smoke** binary, ``npm ci`` + ``npm test``, and ``pip install -e .`` + ``unittest``.
+Local checks mirror **GitHub Actions** (``.github/workflows/ci.yml``): **Ubuntu** and **macOS** run ``make``, ``make check-msgpack``, a small **C frame smoke** binary, ``npm ci`` + ``npm run build`` + ``npm test``, ``pip install -e .`` + ``unittest``, then ``python -m build`` and a **wheel install** + ``unittest`` to match PyPI installs.
 
 .. list-table::
    :header-rows: 1
@@ -151,12 +164,16 @@ Local checks mirror **GitHub Actions** (``.github/workflows/ci.yml``): **Ubuntu*
      - What it checks
    * - ``make``
      - Builds ``fips203_tunnel`` (C23, pthread, PQClean clean ML-KEM-768).
+   * - ``make check-msgpack``
+     - C **MSGPACK-C** string pack → decode round-trip (``tests/fips203_msgpack_roundtrip.c``).
    * - ``cc … test/tframe_smoke.c … && ./test/tframe_smoke``
      - Minimal **frame seal/open** round-trip (see comment in ``test/tframe_smoke.c``).
-   * - ``npm ci && npm test``
+   * - ``npm ci && npm run build && npm test``
      - Node **N-API** addon + ``js/test/node_addon_test.js``.
    * - ``pip install -e . && python -m unittest discover -s python/tests -v``
-     - CPython extension + ``python/tests/``.
+     - CPython extension + ``python/tests/`` (editable install).
+   * - ``python -m build`` then ``pip install dist/*.whl`` + ``unittest``
+     - Same tests against a **built wheel** (PEP 517 / PyPI-style install).
 
 Convenience: ``make npm-test``, ``make pip-test`` (after ``npm install`` / ``pip install -e .``).
 
@@ -216,15 +233,23 @@ Node.js (native addon)
 
 From the repo root (needs **Node ≥ 18** and a C toolchain: **Xcode CLT** on macOS, **build-essential** on Linux, **Visual Studio Build Tools** on Windows):
 
+From a **local clone** (repo root):
+
 .. code-block:: bash
 
    npm install
    npm test
 
+Or add the dependency **from GitHub** (pin a branch or commit hash after ``#`` for reproducible pulls):
+
+.. code-block:: bash
+
+   npm install "github:TheMapleseed/203#main"
+
 Exposes (among other helpers):
 
 * **ML-KEM-768:** ``mlkem768KeygenSync`` / ``mlkem768EncapsSync`` / ``mlkem768DecapsSync``.
-* **Tunnel frames:** ``tunnelFrameSealSync`` / ``tunnelFrameOpenSync`` with mutable **Buffer** session state (**200 bytes**; see ``getTunnelFrameSizes().SESSION_STATE_BYTES``), plaintext up to **4096 bytes** per frame, wire layout matching ``fips203_tunnel``. ``tunnelSessionPackSync`` / ``tunnelSessionUnpackSync`` serialize the session (**216 bytes**, big-endian).
+* **Tunnel data (MsgPack only):** ``tunnelSendAsciiLineSync`` / ``tunnelRecvAsciiLineSync`` — **7-bit ASCII** lines as **one MessagePack string per frame** (same as ``fips203_tunnel`` stdin), preserving spacing; mutable **Buffer** session state (**200 bytes**). ``tunnelSessionPackSync`` / ``tunnelSessionUnpackSync`` serialize the session (**216 bytes**, big-endian).
 
 The **TCP tunnel** remains the ``fips203_tunnel`` binary; the addon is for **embedding crypto** in JS without the socket protocol.
 
@@ -235,12 +260,22 @@ Python (pip / PyPI)
 
 Project name on PyPI: **``fips203-tunnel-native``**. Import package: **``fips203_tunnel_native``**.
 
+From **PyPI** (when published): ``pip install fips203-tunnel-native``.
+
+From **git** (branch or PR ref; pin a commit for reproducible installs):
+
+.. code-block:: bash
+
+   pip install "git+https://github.com/TheMapleseed/203.git"
+
+From a **local clone** (editable):
+
 .. code-block:: bash
 
    pip install -e .
    python -m unittest discover -s python/tests -v
 
-Use a **``bytearray``** of length ``get_tunnel_frame_sizes()["SESSION_STATE_BYTES"]`` for mutable session state in ``tunnel_frame_seal`` / ``tunnel_frame_open``. ``setup.py`` uses **relative** paths only (sdists / editable installs).
+Use a **``bytearray``** of length ``get_tunnel_frame_sizes()["SESSION_STATE_BYTES"]`` for mutable session state with ``tunnel_send_ascii_line`` / ``tunnel_recv_ascii_line`` (MsgPack string frames only). ``setup.py`` uses **relative** paths only (sdists / editable installs).
 
 ``make pip-install`` / ``make pip-test`` use ``python3 -m pip`` / ``unittest``.
 

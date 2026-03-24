@@ -4,3 +4,12 @@ graft src
 graft python
 graft vendor/PQClean/common
 graft vendor/PQClean/crypto_kem/ml-kem-768/clean
+graft MSGPACK-C/include
+graft MSGPACK-C/src
+# Never ship built extensions or caches in sdist (breaks wheel-from-sdist builds).
+global-exclude *.so
+global-exclude *.dylib
+global-exclude *.pyd
+global-exclude __pycache__
+global-exclude *.py[cod]
+global-exclude *.egg-info

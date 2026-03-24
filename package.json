@@ -2,8 +2,23 @@
   "name": "fips203-tunnel-native",
   "version": "0.1.0",
   "description": "Native ML-KEM-768 (FIPS 203) N-API addon for Node.js (deterministic KEM API)",
-  "license": "SEE LICENSE IN LICENSE",
-  "private": true,
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheMapleseed/203.git"
+  },
+  "bugs": {
+    "url": "https://github.com/TheMapleseed/203/issues"
+  },
+  "homepage": "https://github.com/TheMapleseed/203#readme",
+  "keywords": [
+    "cryptography",
+    "ml-kem",
+    "post-quantum",
+    "fips203",
+    "native",
+    "napi"
+  ],
   "main": "js/index.js",
   "types": "js/index.d.ts",
   "scripts": {
@@ -26,6 +41,10 @@
     "binding.gyp",
     "src/node_binding.c",
     "src/fips203_frame.c",
+    "src/fips203_msgpack.c",
+    "MSGPACK-C/include/msgpack/msgpack.h",
+    "MSGPACK-C/src/msgpack.c",
+    "MSGPACK-C/src/msgpack_reader.c",
     "src/mlkem.c",
     "src/randombytes.c",
     "include",

@@ -35,9 +35,9 @@ export function mlkem768EncapsSync(ek: Buffer, m: Buffer): Mlkem768Encaps;
 export function mlkem768DecapsSync(ct: Buffer, dk: Buffer): Buffer;
 export function getSizes(): MlkemSizes;
 
-/** Mutable 200-byte session; same layout as tunnel `fips203_tunnel_session_core_t`. */
-export function tunnelFrameSealSync(sessionState: Buffer, plaintext: Buffer): Buffer;
-export function tunnelFrameOpenSync(sessionState: Buffer, wire: Buffer): Buffer;
+/** Tunnel data: one MessagePack string per frame (7-bit ASCII line); spacing preserved. */
+export function tunnelSendAsciiLineSync(sessionState: Buffer, asciiLine: Buffer): Buffer;
+export function tunnelRecvAsciiLineSync(sessionState: Buffer, wire: Buffer): Buffer;
 export function tunnelSessionPackSync(sessionState: Buffer): Buffer;
 export function tunnelSessionUnpackSync(packed: Buffer): Buffer;
 export function getTunnelFrameSizes(): TunnelFrameSizes;

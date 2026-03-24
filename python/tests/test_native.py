@@ -37,7 +37,20 @@ class TestMlkem(unittest.TestCase):
         self.assertEqual(ss2, enc["ss"])
 
 
-class TestTunnelFrames(unittest.TestCase):
+class TestTunnelAsciiMsgpackOnly(unittest.TestCase):
+    """Tunnel frames are MsgPack strings only; ASCII bytes round-trip exactly (spacing preserved)."""
+
+    def _session(self) -> bytearray:
+        tf = ft.get_tunnel_frame_sizes()
+        st = bytearray(tf["SESSION_STATE_BYTES"])
+        st[0:32] = bytes([0x42] * 32)
+        st[32:64] = bytes([0x43] * 32)
+        st[64:96] = st[0:32]
+        st[96:128] = st[32:64]
+        st[128:140] = bytes([0x44] * 12)
+        st[140:152] = st[128:140]
+        return st
+
     def test_sizes(self) -> None:
         tf = ft.get_tunnel_frame_sizes()
         self.assertEqual(tf["SESSION_STATE_BYTES"], 200)
@@ -47,24 +60,27 @@ class TestTunnelFrames(unittest.TestCase):
         self.assertEqual(tf["SESSION_PACK_HEADER_U32_BE_0"], 0x46323033)
         self.assertEqual(tf["SESSION_PACK_HEADER_U32_BE_1"], 0x53310001)
 
+    def test_ascii_roundtrip_preserves_spacing(self) -> None:
+        st = self._session()
+        for line in (
+            b"",
+            b"a",
+            b"  spaced   words  ",
+            b'hello "world"  ',
+            b"x" * 2000,
+        ):
+            with self.subTest(line=line[:32]):
+                wire = ft.tunnel_send_ascii_line(st, line)
+                out = ft.tunnel_recv_ascii_line(st, wire)
+                self.assertEqual(out, line)
+
     def test_frame_and_pack(self) -> None:
         tf = ft.get_tunnel_frame_sizes()
-        st = bytearray(tf["SESSION_STATE_BYTES"])
-        st[0:32] = bytes([0x42] * 32)
-        st[32:64] = bytes([0x43] * 32)
-        st[64:96] = st[0:32]
-        st[96:128] = st[32:64]
-        st[128:140] = bytes([0x44] * 12)
-        st[140:152] = st[128:140]
-
-        plain = bytes([0, 1, 2, 255, 0xFE, 0, 10])
-        wire1 = ft.tunnel_frame_seal(st, plain)
-        self.assertLessEqual(len(wire1), tf["MAX_WIRE"])
-        out1 = ft.tunnel_frame_open(st, wire1)
-        self.assertEqual(out1, plain)
-        wire2 = ft.tunnel_frame_seal(st, b"second")
-        out2 = ft.tunnel_frame_open(st, wire2)
-        self.assertEqual(out2, b"second")
+        st = self._session()
+        plain = b"second"
+        wire2 = ft.tunnel_send_ascii_line(st, plain)
+        out2 = ft.tunnel_recv_ascii_line(st, wire2)
+        self.assertEqual(out2, plain)
 
         packed = ft.tunnel_session_pack(bytes(st))
         self.assertEqual(len(packed), tf["SESSION_PACKED_BYTES"])

@@ -710,7 +710,10 @@ static int run_client(const char *host, uint16_t port) {
         uint32_t rn = 0;
         if (plain_q_pop(&ctx.shutdown, &ctx.rx_q, rb, &rn) != 0) break;
         char dline[MAX_MSG * 4];
-        if (fips203_msgpack_format_decoded(rb, rn, dline, sizeof(dline)) == 0)
+        size_t slen = 0;
+        if (fips203_msgpack_decode_string_only(rb, rn, dline, sizeof(dline), &slen) == 0)
+            printf("client rx: %.*s\n", (int)slen, dline);
+        else if (fips203_msgpack_format_decoded(rb, rn, dline, sizeof(dline)) == 0)
             printf("client rx: %s\n", dline);
         else
             printf("client rx: (MessagePack decode error)\n");
@@ -779,7 +782,10 @@ static void *server_recv_thread(void *arg) {
         }
         pthread_mutex_unlock(&ctx->s->session_mtx);
         char dline[MAX_MSG * 4];
-        if (fips203_msgpack_format_decoded(plain, n, dline, sizeof(dline)) == 0)
+        size_t slen = 0;
+        if (fips203_msgpack_decode_string_only(plain, n, dline, sizeof(dline), &slen) == 0)
+            printf("server rx: %.*s\n", (int)slen, dline);
+        else if (fips203_msgpack_format_decoded(plain, n, dline, sizeof(dline)) == 0)
             printf("server rx: %s\n", dline);
         else
             printf("server rx: (MessagePack decode error)\n");

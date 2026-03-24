@@ -23,6 +23,7 @@ fips203_tunnel
 fips203_tunnel_debug
 kem_smoke
 test/tframe_smoke
+tests/fips203_msgpack_roundtrip
 
 # macOS / Xcode
 *.dSYM

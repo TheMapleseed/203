@@ -31,8 +31,15 @@ fips203_tunnel: src/tunnel_main.c src/fips203_frame.c $(FIPS203_MSGPACK_SRC) $(M
 fips203_tunnel_debug: src/tunnel_main.c src/fips203_frame.c $(FIPS203_MSGPACK_SRC) $(MSGPACK_C_SRC) $(MLKEM_CORE_SRC)
 	$(CC) -g -O1 -pthread -DTUNNEL_DEBUG=1 -std=c23 -Wall -Wextra -Wpedantic $(INCLUDES) $^ -o $@ $(LDFLAGS) $(LDLIBS) -pthread
 
+# MsgPack pack → decode_string_only roundtrip (no tunnel/crypto).
+tests/fips203_msgpack_roundtrip: tests/fips203_msgpack_roundtrip.c $(FIPS203_MSGPACK_SRC) $(MSGPACK_C_SRC)
+	$(CC) $(CFLAGS) $(INCLUDES) $^ -o $@
+
+check-msgpack: tests/fips203_msgpack_roundtrip
+	./tests/fips203_msgpack_roundtrip
+
 clean:
-	rm -f fips203_tunnel fips203_tunnel_debug
+	rm -f fips203_tunnel fips203_tunnel_debug tests/fips203_msgpack_roundtrip
 
 npm-install:
 	npm install
@@ -46,4 +53,6 @@ pip-install:
 pip-test:
 	python3 -m unittest discover -s python/tests -v
 
-.PHONY: all clean fips203_tunnel_debug npm-install npm-test pip-install pip-test
+.PHONY: all clean check-msgpack fips203_tunnel_debug npm-install npm-test pip-install pip-test
+
+# Same rules plus tunnel_frame_stress.py: use `make -f Makefile.testing …` (see Makefile.testing).

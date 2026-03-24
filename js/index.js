@@ -43,27 +43,27 @@ function getSizes() {
 }
 
 /**
- * @param {Buffer} sessionState 200-byte mutable session (see getTunnelFrameSizes().SESSION_STATE_BYTES)
- * @param {Buffer} plaintext up to MAX_MSG bytes (arbitrary binary)
- * @returns {Buffer} wire frame bytes to send on the tunnel byte stream
+ * @param {Buffer} sessionState 200-byte mutable session
+ * @param {Buffer} asciiLine 7-bit ASCII line (same bytes as fips203_tunnel stdin line; spacing preserved)
+ * @returns {Buffer} wire frame bytes
  */
-function tunnelFrameSealSync(sessionState, plaintext) {
-  if (!Buffer.isBuffer(sessionState) || !Buffer.isBuffer(plaintext)) {
-    throw new TypeError('sessionState and plaintext must be Buffers');
+function tunnelSendAsciiLineSync(sessionState, asciiLine) {
+  if (!Buffer.isBuffer(sessionState) || !Buffer.isBuffer(asciiLine)) {
+    throw new TypeError('sessionState and asciiLine must be Buffers');
   }
-  return binding.tunnelFrameSealSync(sessionState, plaintext);
+  return binding.tunnelSendAsciiLineSync(sessionState, asciiLine);
 }
 
 /**
- * @param {Buffer} sessionState 200-byte mutable session (in/out: rx/tx counters advance)
+ * @param {Buffer} sessionState 200-byte mutable session
  * @param {Buffer} wire full frame from the tunnel byte stream
- * @returns {Buffer} authenticated plaintext
+ * @returns {Buffer} same ASCII bytes as sent (one MsgPack string per frame)
  */
-function tunnelFrameOpenSync(sessionState, wire) {
+function tunnelRecvAsciiLineSync(sessionState, wire) {
   if (!Buffer.isBuffer(sessionState) || !Buffer.isBuffer(wire)) {
     throw new TypeError('sessionState and wire must be Buffers');
   }
-  return binding.tunnelFrameOpenSync(sessionState, wire);
+  return binding.tunnelRecvAsciiLineSync(sessionState, wire);
 }
 
 /** @param {Buffer} sessionState 200 bytes */
@@ -87,8 +87,8 @@ module.exports = {
   mlkem768EncapsSync,
   mlkem768DecapsSync,
   getSizes,
-  tunnelFrameSealSync,
-  tunnelFrameOpenSync,
+  tunnelSendAsciiLineSync,
+  tunnelRecvAsciiLineSync,
   tunnelSessionPackSync,
   tunnelSessionUnpackSync,
   getTunnelFrameSizes,

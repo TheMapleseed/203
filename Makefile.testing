@@ -1,0 +1,21 @@
+# Second Makefile: everything in Makefile, plus root-level frame stress (tunnel_frame_stress.py).
+#
+# Usage:
+#   make -f Makefile.testing fips203_tunnel
+#   make -f Makefile.testing pip-install stress-frame-quick
+#   make -f Makefile.testing stress-frame
+#
+# Stress targets need the CPython extension: run pip-install once (or: python3 -m pip install -e .).
+
+include Makefile
+
+PYTHON ?= python3
+
+# Long run (default 15 min); loads fips203_tunnel_native from this repo via tunnel_frame_stress.py
+stress-frame:
+	$(PYTHON) tunnel_frame_stress.py --duration 900
+
+stress-frame-quick:
+	$(PYTHON) tunnel_frame_stress.py --duration 5 --report-interval 2 --large-min 262144 --large-max 2097152 --large-probability 0.4
+
+.PHONY: stress-frame stress-frame-quick

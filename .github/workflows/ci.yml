@@ -27,6 +27,9 @@ jobs:
       - name: C tunnel (make)
         run: make
 
+      - name: MessagePack roundtrip (C)
+        run: make check-msgpack
+
       - name: Frame smoke (C)
         run: |
           cc -O2 -std=c11 -Wall -Wextra -Iinclude -Ivendor/PQClean/common \
@@ -38,19 +41,30 @@ jobs:
         with:
           node-version: "20"
 
-      - name: npm install & test
+      - name: npm ci, build, test
         run: |
           npm ci
+          npm run build
           npm test
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: pip install & test
+      - name: pip install (editable) & unit tests
         run: |
+          python -m pip install --upgrade pip
           python -m pip install -e .
           python -m unittest discover -s python/tests -v
+
+      - name: PEP 517 sdist + wheel, install wheel, retest
+        run: |
+          python -m pip install build
+          rm -rf dist build .eggs
+          python -m build
+          python -m venv /tmp/203-wheeltest
+          /tmp/203-wheeltest/bin/pip install dist/*.whl
+          /tmp/203-wheeltest/bin/python -m unittest discover -s python/tests -v
 
   # Single green check for branch protection (requires "all checks passed" on PRs)
   all-checks-passed:

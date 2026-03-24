@@ -11,6 +11,9 @@ PQ768 = "vendor/PQClean/crypto_kem/ml-kem-768/clean"
 SOURCES = [
     "src/python_binding.c",
     "src/fips203_frame.c",
+    "src/fips203_msgpack.c",
+    "MSGPACK-C/src/msgpack.c",
+    "MSGPACK-C/src/msgpack_reader.c",
     "src/mlkem.c",
     "src/randombytes.c",
     "vendor/PQClean/common/fips202.c",
@@ -30,6 +33,7 @@ INCLUDE = [
     "vendor/PQClean/common",
     "vendor/PQClean/crypto_kem/ml-kem-768/clean",
     "include",
+    "MSGPACK-C/include",
 ]
 
 
