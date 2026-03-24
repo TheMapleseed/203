@@ -1,0 +1,70 @@
+# CI: native tunnel, C frame smoke, Node addon, Python extension
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# One run per ref; cancel superseded PR pushes
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: C tunnel (make)
+        run: make
+
+      - name: Frame smoke (C)
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Iinclude -Ivendor/PQClean/common \
+            -o test/tframe_smoke test/tframe_smoke.c src/fips203_frame.c vendor/PQClean/common/fips202.c
+          ./test/tframe_smoke
+          rm -f test/tframe_smoke
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: npm install & test
+        run: |
+          npm ci
+          npm test
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: pip install & test
+        run: |
+          python -m pip install -e .
+          python -m unittest discover -s python/tests -v
+
+  # Single green check for branch protection (requires "all checks passed" on PRs)
+  all-checks-passed:
+    name: all checks passed
+    needs: build
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Mark OK only if matrix succeeded
+        env:
+          RESULT: ${{ needs.build.result }}
+        run: |
+          if [ "$RESULT" != "success" ]; then
+            echo "build job result: $RESULT"
+            exit 1
+          fi
+          echo "All CI matrix jobs passed."

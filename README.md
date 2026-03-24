@@ -1,5 +1,22 @@
 # FIPS 203 ML-KEM-768 tunnel
 
+[![CI](https://github.com/TheMapleseed/203/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TheMapleseed/203/actions/workflows/ci.yml)
+
+## Tests
+
+Local checks (same steps run in **GitHub Actions** on Ubuntu and macOS):
+
+| Command | What it checks |
+|--------|----------------|
+| `make` | Builds **`fips203_tunnel`** (C23, pthread, PQClean clean ML-KEM-768). |
+| `cc … test/tframe_smoke.c … && ./test/tframe_smoke` | Minimal **frame seal/open** round-trip (see comment in `test/tframe_smoke.c`). |
+| `npm ci && npm test` | **Node N-API** addon build + `js/test/node_addon_test.js`. |
+| `pip install -e . && python -m unittest discover -s python/tests -v` | **CPython** extension build + `python/tests/`. |
+
+Convenience: `make npm-test`, `make pip-test` (after `npm install` / `pip install -e .`).
+
+**GitHub:** CI runs on push/PR to `main`; enable **branch protection** + required check **`all checks passed`** so merges stay green. See **`docs/CI.md`**.
+
 ## Primary design (this **is** `fips203_tunnel`)
 
 The **default** `make` output is **not** a single-threaded send/recv loop. It is **always**:
